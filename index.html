@@ -55,6 +55,7 @@ h2{font:800 30px/1.15 'Bricolage Grotesque',sans-serif;margin:18px 0;overflow-wr
 .folder{display:block;width:100%;text-align:left;border-radius:16px;padding:18px;margin-top:14px;background:#353c55;color:var(--ink);border-left:5px solid var(--lime);overflow-wrap:anywhere}
 .folder strong{display:block;font-size:19px}#cards .folder:nth-child(2n){border-left-color:var(--pink)}
 #events{margin-top:14px}#events:not(:empty){border:1px solid #3a415c;border-radius:16px;padding:14px}#events label{display:flex;gap:10px;padding:8px 0}#events input{flex:none;min-width:0}
+#list{counter-reset:task}.numbered li{counter-increment:task}.numbered li::before{content:counter(task) ".";min-width:1.6em;font-weight:600;color:var(--lime)}
 </style></head><body>
 <section id="land">
  <h1>Write it.<br>Do it.<br><span>Cross it off.</span></h1>
@@ -153,6 +154,7 @@ function render(){
     return;
   }
   $("heading").textContent=open.text;
+  $("list").classList.toggle("numbered",!history);
   const rows = tasks.filter(t=>!t.kind && listOf(t)===cur && !!t.done===history).sort((a,b)=>history ? b.done-a.done : a.created-b.created);
   $("list").replaceChildren(...rows.map(t=>{
     const li=el("li",t.done?"done":""), check=el("button","check",t.done?"✓":""), body=el("div","body"), x=el("button","x","✕");
@@ -178,7 +180,16 @@ $("photo").onchange=()=>attach($("photo").files[0]);
 document.addEventListener("paste",e=>{
   if($("app").hidden || $("inside").hidden) return;
   const item=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));
-  if(item){ e.preventDefault(); attach(item.getAsFile()); }
+  if(item){ e.preventDefault(); attach(item.getAsFile()); return; }
+  if(e.target.id==="title") return;
+  const lines=(e.clipboardData?.getData("text/plain")||"").split(/\r?\n/)
+    .map(l=>l.replace(/^\s*(?:(?:[-*•◦▪‣]|\d{1,3}[.)](?=\s))\s*)?(?:\[[ xX]?\]|[☐☑✅])?\s*/,"").trim()).filter(Boolean);
+  if(lines.length<2) return;
+  e.preventDefault();
+  const base=Date.now();
+  lines.forEach((text,n)=>store.save({...make(text),created:base+n,list:cur}));
+  history=false; $("tabTodo").className=""; $("tabHist").className="quiet"; render();
+  say(`Added ${lines.length} tasks.`);
 });
 async function attach(file){
   if(!file) return;
