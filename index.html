@@ -51,6 +51,10 @@ button{color:#161a29}input{background:none;color:var(--ink);color-scheme:dark}
 input:focus,input:focus-visible{outline:none;box-shadow:none;border-bottom-color:var(--lime)}
 #preview,.pic{width:64px;height:64px;object-fit:cover;border-radius:10px;cursor:pointer}.pic{display:block;margin:6px 0}
 dialog{border:0;padding:0;background:none;max-width:92vw}dialog img{max-width:100%;max-height:85vh;border-radius:14px;cursor:pointer}dialog::backdrop{background:#000c}
+h2{font:800 30px/1.15 'Bricolage Grotesque',sans-serif;margin:18px 0;overflow-wrap:anywhere}
+.folder{display:block;width:100%;text-align:left;border-radius:16px;padding:18px;margin-top:14px;background:#353c55;color:var(--ink);border-left:5px solid var(--lime);overflow-wrap:anywhere}
+.folder strong{display:block;font-size:19px}#cards .folder:nth-child(2n){border-left-color:var(--pink)}
+#events{margin-top:14px}#events:not(:empty){border:1px solid #3a415c;border-radius:16px;padding:14px}#events label{display:flex;gap:10px;padding:8px 0}#events input{flex:none;min-width:0}
 </style></head><body>
 <section id="land">
  <h1>Write it.<br>Do it.<br><span>Cross it off.</span></h1>
@@ -64,11 +68,21 @@ dialog{border:0;padding:0;background:none;max-width:92vw}dialog img{max-width:10
 <main id="app" hidden>
  <header><strong id="who"></strong><button id="logout">Log out</button></header>
  <div class="sheet">
+  <p id="note" role="status"></p>
+  <div id="home">
+   <div class="row"><input id="title" placeholder="New list heading, e.g. Saturday outing" aria-label="List heading"><button id="create">Create list</button></div>
+   <div id="cards"></div>
+  </div>
+  <div id="inside" hidden>
+   <div class="row"><button id="back" class="quiet">← All lists</button><button id="drop" class="x">Delete list</button></div>
+   <h2 id="heading"></h2>
   <div class="row"><input id="new" placeholder="What needs doing? You can paste a screenshot" aria-label="New task"></div>
-  <div class="row" style="margin-top:12px"><button id="add">Add task</button><button id="pick" class="quiet">📷 Add photo</button><input id="photo" type="file" accept="image/*" hidden><img id="preview" alt="Photo to attach. Tap to remove." hidden><button id="pull" class="quiet" hidden>Import calendar</button></div>
-  <p id="today"></p><p id="note" role="status"></p>
+  <div class="row" style="margin-top:12px"><button id="add">Add task</button><button id="pick" class="quiet">📷 Add photo</button><input id="photo" type="file" accept="image/*" hidden><img id="preview" alt="Photo to attach. Tap to remove." hidden><button id="pull" class="quiet" hidden>Show my calendar</button></div>
+  <p id="today"></p>
   <div class="row"><button id="tabTodo">To do</button><button id="tabHist" class="quiet">History</button></div>
+  <div id="events"></div>
   <ul id="list"></ul>
+  </div>
  </div>
 </main>
 <script>
@@ -98,7 +112,7 @@ if (config.apiKey) {
   $("logout").onclick = () => A.signOut(auth);
   let unsub;
   A.onAuthStateChanged(auth, user => {
-    unsub?.(); tasks = []; token = null; render();
+    unsub?.(); tasks = []; token = null; cur = null; $("events").replaceChildren(); render();
     if (!user) { $("land").hidden = false; $("app").hidden = true; return; }
     const path = ["users",user.uid,"tasks"];
     const fail = e => say("Could not sync: "+e.message);
@@ -117,8 +131,29 @@ const make = (text, due="", id=crypto.randomUUID()) => ({id,text,due,created:Dat
 const when = d => new Date(d).toLocaleString([], {dateStyle:"medium",timeStyle:d.length===10?undefined:"short"});
 function el(tag, cls, text){ const e=document.createElement(tag); e.className=cls; e.textContent=text||""; return e; }
 
+let cur = null;
+const listOf = t => t.list || "general";
+function lists(){
+  const all = tasks.filter(t=>t.kind==="list").sort((a,b)=>b.created-a.created);
+  if(tasks.some(t=>!t.kind && listOf(t)==="general")) all.push({id:"general",text:"My tasks"});
+  return all;
+}
+function openList(id){ cur=id; history=false; $("tabTodo").className=""; $("tabHist").className="quiet"; $("events").replaceChildren(); $("new").value=""; say(""); render(); }
 function render(){
-  const rows = tasks.filter(t=>!!t.done===history).sort((a,b)=>history ? b.done-a.done : a.created-b.created);
+  const open = lists().find(l=>l.id===cur);
+  if(!open) cur=null;
+  $("home").hidden=!!open; $("inside").hidden=!open;
+  if(!open){
+    $("cards").replaceChildren(...lists().map(l=>{
+      const mine=tasks.filter(t=>!t.kind && listOf(t)===l.id), left=mine.filter(t=>!t.done).length;
+      const b=el("button","folder"); b.append(el("strong","",l.text), el("small","",`${left} to do, ${mine.length-left} done`));
+      b.onclick=()=>openList(l.id); return b;
+    }));
+    if(!lists().length) $("cards").append(el("p","","No lists yet. Type a heading to make your first one."));
+    return;
+  }
+  $("heading").textContent=open.text;
+  const rows = tasks.filter(t=>!t.kind && listOf(t)===cur && !!t.done===history).sort((a,b)=>history ? b.done-a.done : a.created-b.created);
   $("list").replaceChildren(...rows.map(t=>{
     const li=el("li",t.done?"done":""), check=el("button","check",t.done?"✓":""), body=el("div","body"), x=el("button","x","✕");
     check.ariaLabel=(t.done?"Restore ":"Complete ")+t.text; x.ariaLabel="Delete "+t.text;
@@ -141,7 +176,7 @@ $("pick").onclick=()=>$("photo").click();
 $("preview").onclick=()=>setPhoto("");
 $("photo").onchange=()=>attach($("photo").files[0]);
 document.addEventListener("paste",e=>{
-  if($("app").hidden) return;
+  if($("app").hidden || $("inside").hidden) return;
   const item=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));
   if(item){ e.preventDefault(); attach(item.getAsFile()); }
 });
@@ -155,7 +190,12 @@ async function attach(file){
   }catch{ say("That picture could not be opened. Try a JPG or PNG."); }
 }
 function zoom(src){ const d=el("dialog",""), i=el("img",""); i.src=src; i.alt="Task photo, tap to close"; d.append(i); d.onclick=()=>d.close(); d.onclose=()=>d.remove(); document.body.append(d); d.showModal(); }
-function add(){ const text=$("new").value.trim()||(photo?"Photo task":""); if(!text) return; store.save(photo?{...make(text),photo}:make(text)); $("new").value=""; setPhoto(""); }
+function createList(){ const text=$("title").value.trim(); if(!text) return say("Type a heading first."); const l={...make(text),kind:"list"}; $("title").value=""; store.save(l); if(!tasks.some(t=>t.id===l.id)) tasks.push(l); openList(l.id); }
+$("create").onclick=createList;
+$("title").onkeydown=e=>{ if(e.key==="Enter") createList(); };
+$("back").onclick=()=>openList(null);
+$("drop").onclick=()=>{ if(!confirm("Delete this list and everything in it, including its history?")) return; const gone=tasks.filter(t=>t.id===cur||(!t.kind&&listOf(t)===cur)); openList(null); gone.forEach(t=>store.remove(t.id)); };
+function add(){ const text=$("new").value.trim()||(photo?"Photo task":""); if(!text) return; store.save({...make(text),list:cur,...(photo&&{photo})}); $("new").value=""; setPhoto(""); }
 $("add").onclick=add;
 $("new").onkeydown=e=>{ if(e.key==="Enter") add(); };
 for (const [id,h] of [["tabTodo",false],["tabHist",true]]) $(id).onclick=()=>{ history=h; $("tabTodo").className=h?"quiet":""; $("tabHist").className=h?"":"quiet"; render(); };
@@ -175,9 +215,23 @@ $("pull").onclick=async()=>{
   try{
     const q=new URLSearchParams({timeMin:new Date().toISOString(),timeMax:new Date(Date.now()+7*864e5).toISOString(),singleEvents:true,orderBy:"startTime"});
     const data=await calendar("?"+q); if(!data) return;
-    const fresh=data.items.filter(e=>!tasks.some(t=>t.id==="cal_"+e.id||t.eventId===e.id));
-    fresh.forEach(e=>store.save(make(e.summary||"Untitled event",e.start.dateTime||e.start.date,"cal_"+e.id)));
-    say(`Imported ${fresh.length} events from the next 7 days.`);
+    const target=cur;
+    if(!data.items.length) return say("No calendar events in the next 7 days.");
+    const picks=data.items.map(e=>{
+      const row=el("label",""), box=document.createElement("input"), info=el("span",""), start=e.start.dateTime||e.start.date;
+      const has=tasks.some(t=>t.id==="cal_"+e.id||t.eventId===e.id);
+      box.type="checkbox"; box.disabled=has;
+      info.append(el("span","",e.summary||"Untitled event"), el("small","",when(start.length===10?start+"T00:00":start)+(has?" (already added)":"")));
+      row.append(box,info); return {row,box,e,start};
+    });
+    const go=el("button","","Add selected to this list"), close=el("button","x","Close");
+    go.onclick=()=>{
+      const chosen=picks.filter(p=>p.box.checked); if(!chosen.length) return say("Tick at least one event.");
+      chosen.forEach(p=>store.save({...make(p.e.summary||"Untitled event",p.start,"cal_"+p.e.id),list:target}));
+      $("events").replaceChildren(); say(`Added ${chosen.length} to this list.`);
+    };
+    close.onclick=()=>$("events").replaceChildren();
+    $("events").replaceChildren(el("strong","","Your calendar, next 7 days"), ...picks.map(p=>p.row), go, close);
   }catch(e){ say(e.message); }
 };
 async function push(t){
