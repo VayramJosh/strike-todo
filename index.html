@@ -53,7 +53,7 @@ input:focus,input:focus-visible{outline:none;box-shadow:none;border-bottom-color
 dialog{border:0;padding:0;background:none;max-width:92vw}dialog img{max-width:100%;max-height:85vh;border-radius:14px;cursor:pointer}dialog::backdrop{background:#000c}
 </style></head><body>
 <section id="land">
- <h1>Say it.<br>Do it.<br><span>Cross it off.</span></h1>
+ <h1>Write it.<br>Do it.<br><span>Cross it off.</span></h1>
  <p>Your tasks, saved to your own account.</p>
  <div class="card"><strong>Log in to see your list</strong>
   <button id="login">Continue with Google</button>
@@ -132,7 +132,7 @@ function render(){
     if(!t.done && auth){ const c=el("button","x","📅"); c.ariaLabel="Add to Google Calendar"; c.onclick=()=>push(t); li.append(c); }
     li.append(x); return li;
   }));
-  if(!rows.length) $("list").append(el("p","",history?"Finished tasks will show up here.":"Nothing to do yet. Add a task or start voice."));
+  if(!rows.length) $("list").append(el("p","",history?"Finished tasks will show up here.":"Nothing to do yet. Add a task above."));
 }
 
 let photo="";
@@ -167,7 +167,7 @@ async function calendar(query="", options={}){
     token=A.GoogleAuthProvider.credentialFromResult(res).accessToken;
       }
   const res=await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events"+query,{...options,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"}});
-  if(!res.ok){ token=null; throw Error("Calendar error "+res.status); }
+  if(!res.ok){ token=null; const info=await res.json().catch(()=>null); throw Error("Calendar error "+res.status+": "+(info?.error?.message||"no details given")); }
   return res.json();
 }
 $("pull").onclick=async()=>{
